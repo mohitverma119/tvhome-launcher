@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Launcher settings for the Sony BRAVIA VU31 (Realtek, Android 14 Google TV).
+  Edit, then run tvhome-launcher/build-and-install.sh.
+  Package names: adb shell pm list packages
+-->
+<resources>
+    <!-- Dock apps, left to right. Apps that aren't installed or are disabled are skipped. -->
+    <string-array name="dock_apps">
+        <item>com.google.android.youtube.tv</item>
+        <item>in.startv.hotstar</item>
+        <item>com.amazon.amazonvideo.livingroom</item>
+        <item>com.netflix.ninja</item>
+        <item>com.realtek.tvmediaplay</item>
+    </string-array>
+
+    <!-- Never shown as tiles. Live TV (com.android.tv) is reached with the remote's Input / TV key; remove it here to get a tile. -->
+    <string-array name="hidden_apps">
+        <item>com.android.tv</item>
+    </string-array>
+
+    <!-- Tiles per row in the grid. -->
+    <integer name="columns">5</integer>
+</resources>

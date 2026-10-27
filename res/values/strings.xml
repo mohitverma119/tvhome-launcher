@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="power_service_desc">Lets the Home screen\'s Power menu open the system power dialog and choose Power off or Restart. It reads nothing else.</string>
+</resources>
