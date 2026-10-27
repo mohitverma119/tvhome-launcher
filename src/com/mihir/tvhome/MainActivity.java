@@ -47,7 +47,6 @@ import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -118,7 +117,6 @@ public class MainActivity extends Activity {
     private int lastFocusedId = View.NO_ID;
     private boolean firstShow = true;
     private int packageSeq;
-    private PopupWindow inputsPopup;
 
     private final BroadcastReceiver tick = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { updateClock(); updateWifi(); }
@@ -190,7 +188,6 @@ public class MainActivity extends Activity {
         if (movingPkg != null) endMove();
         handler.removeCallbacks(rotateWallpaper);
         unregisterReceiver(tick);
-        if (inputsPopup != null) inputsPopup.dismiss();
     }
 
     @Override
@@ -204,7 +201,6 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         if (movingPkg != null) endMove();
         // Home pressed while already home: jump back to the first dock app.
-        if (inputsPopup != null) inputsPopup.dismiss();
         if (!dockCards.isEmpty()) dockCards.get(0).requestFocus();
         smoothScrollY(0);
     }
@@ -354,7 +350,7 @@ public class MainActivity extends Activity {
         PillView settings = pill("Settings", R.drawable.ic_settings);
         settings.setOnClickListener(v -> launch(new Intent(Settings.ACTION_SETTINGS)));
         PillView power = pill("Power", R.drawable.ic_power);
-        power.setOnClickListener(v -> showPower(v));
+        power.setOnClickListener(v -> openPowerDialog());
         for (PillView p : new PillView[]{wifiPill, settings, power}) {
             right.addView(p, llp(-2, dp(38), dp(10), 0, 0, 0));
             pills.add(p);
@@ -682,84 +678,11 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- inputs
 
-    private void showPower(View anchor) {
-        List<TextView> rows = new ArrayList<>();
-        rows.add(inputRow("Power off", R.drawable.ic_power, () -> powerAction("Power off", "Shut down")));
-        rows.add(inputRow("Restart", R.drawable.ic_restart, () -> powerAction("Restart", "Reboot")));
-        showMenu(anchor, rows, Gravity.END);
-    }
-
-    /** Opens the system power dialog and presses the matching button (see PowerService). */
-    private void powerAction(String... labels) {
-        if (!PowerService.request(labels)) {
+    /** Opens the TV's own power dialog (Power off / Restart); a normal app can't power the TV down itself. */
+    private void openPowerDialog() {
+        if (!PowerService.open()) {
             Toast.makeText(this, "Power menu needs its accessibility service enabled (see tvhome-launcher/README.md)", Toast.LENGTH_LONG).show();
         }
-    }
-
-    /** Dropdown under a top-bar button; Up/Down move between rows, Back or a click closes it. */
-    private void showMenu(View anchor, List<TextView> rows, int gravity) {
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(8), dp(8), dp(8), dp(8));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(16));
-        bg.setColor(0xF02A2A2E);
-        bg.setStroke(dp(1), 0x26FFFFFF);
-        list.setBackground(bg);
-
-        PopupWindow pw = new PopupWindow(list, dp(200), -2, true);
-        for (TextView r : rows) {
-            r.setOnClickListener(v -> { pw.dismiss(); ((Runnable) v.getTag()).run(); });
-            list.addView(r, new LinearLayout.LayoutParams(-1, dp(36)));
-        }
-        for (int i = 0; i < rows.size(); i++) {
-            TextView r = rows.get(i);
-            r.setNextFocusUpId(rows.get(Math.max(0, i - 1)).getId());
-            r.setNextFocusDownId(rows.get(Math.min(rows.size() - 1, i + 1)).getId());
-            r.setNextFocusLeftId(r.getId());
-            r.setNextFocusRightId(r.getId());
-        }
-        pw.setOutsideTouchable(true);
-        pw.setElevation(dp(16));
-        pw.setOnDismissListener(() -> { inputsPopup = null; anchor.requestFocus(); });
-        inputsPopup = pw;
-        pw.showAsDropDown(anchor, 0, dp(8), gravity);
-        rows.get(0).requestFocus();
-    }
-
-    /** Menu row with a leading icon that turns dark with the text when focused. */
-    private TextView inputRow(String label, int iconRes, Runnable action) {
-        TextView r = inputRow(label, action);
-        Drawable d = getResources().getDrawable(iconRes, getTheme()).mutate();
-        d.setTint(Color.WHITE);
-        d.setBounds(0, 0, dp(18), dp(18));
-        r.setCompoundDrawablesRelative(d, null, null, null);
-        r.setCompoundDrawablePadding(dp(12));
-        View.OnFocusChangeListener base = r.getOnFocusChangeListener();
-        r.setOnFocusChangeListener((v, has) -> {
-            base.onFocusChange(v, has);
-            d.setTint(has ? 0xFF111111 : Color.WHITE);
-        });
-        return r;
-    }
-
-    private TextView inputRow(String label, Runnable action) {
-        TextView r = text(13, "sans-serif", Color.WHITE);
-        r.setText(label);
-        r.setTag(action);
-        r.setId(View.generateViewId());
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(dp(14), 0, dp(14), 0);
-        r.setFocusable(true);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
-        bg.setColor(Color.TRANSPARENT);
-        r.setBackground(bg);
-        r.setOnFocusChangeListener((v, has) -> {
-            bg.setColor(has ? 0xF2FFFFFF : Color.TRANSPARENT);
-            r.setTextColor(has ? 0xFF111111 : Color.WHITE);
-        });
-        return r;
     }
 
     // ---------------------------------------------------------------- status

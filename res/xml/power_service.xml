@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only used to open the system power dialog and press Power off / Restart in it. Receives no events;
-     content access is limited to System UI windows. -->
+<!-- Only used to open the system power dialog. No event types, no window content access. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="true"
-    android:packageNames="com.android.systemui"
     android:description="@string/power_service_desc"
     android:notificationTimeout="100" />

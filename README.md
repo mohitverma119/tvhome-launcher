@@ -12,13 +12,15 @@ Changes for this TV:
 
 Build needs JDK 17 and the Android SDK (platform 34, build-tools 34.0.0).
 
-## Power menu (Power off / Restart)
-The top-right Power button opens a dropdown. A normal app cannot shut the TV down, so choosing an option uses
-`PowerService`, a minimal accessibility service that opens the system power dialog (the one the remote's power key
-shows) and presses the matching button. It receives no events and only reads System UI windows.
-`build-and-install.sh` and `../sony_tv_debloat.sh` enable it (and `--undo` / `--uninstall` switch it off). By hand:
+## Power button
+The top-right Power button opens the TV's own power dialog (the one the remote's power key shows: Power off / Restart).
+A normal app can't do that itself, so `PowerService` is a minimal accessibility service whose only job is to ask the
+system to show that dialog. It has no event types and no access to window content.
+
+`build-and-install.sh` and `../sony_tv_debloat.sh` enable it (`--undo` / `--uninstall` switch it off). By hand:
 
     adb shell settings put secure enabled_accessibility_services com.mihir.tvhome/com.mihir.tvhome.PowerService
     adb shell settings put secure accessibility_enabled 1
 
-While it is off the options just show a message. Switch it off by clearing that setting.
+Android switches the service off if the launcher is force-stopped; re-run the script to turn it back on.
+While it is off the Power button only shows a message.
