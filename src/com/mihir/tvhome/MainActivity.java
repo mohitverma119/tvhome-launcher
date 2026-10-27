@@ -111,7 +111,9 @@ public class MainActivity extends Activity {
     private final Runnable rotateWallpaper = this::nextWallpaper;
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
     private TextView greeting, clock, ampm, date, title, appsLabel;
+    private String ownerName = "";
     private PillView wifiPill;
+    private TextView vpnChip;
     private int glowColor = 0xFF3A3A3A;
     private ValueAnimator glowAnim;
     private int lastFocusedId = View.NO_ID;
@@ -134,6 +136,7 @@ public class MainActivity extends Activity {
         hidden.addAll(Arrays.asList(getResources().getStringArray(R.array.hidden_apps)));
         hidden.add(getPackageName());
         cols = getResources().getInteger(R.integer.columns);
+        ownerName = getString(R.string.owner_name).trim();
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
@@ -351,6 +354,17 @@ public class MainActivity extends Activity {
         settings.setOnClickListener(v -> launch(new Intent(Settings.ACTION_SETTINGS)));
         PillView power = pill("Power", R.drawable.ic_power);
         power.setOnClickListener(v -> openPowerDialog());
+        // VPN status (display only, never focused): green when any VPN network is up.
+        vpnChip = text(12, "sans-serif-medium", 0xF2FFFFFF);
+        vpnChip.setGravity(Gravity.CENTER);
+        vpnChip.setPadding(dp(9), 0, dp(9), 0); // icon only: 9 + 20 + 9 = 38dp wide = 38dp tall, exactly round like the pills
+        vpnChip.setMinWidth(dp(38));
+        GradientDrawable vpnBg = new GradientDrawable();
+        vpnBg.setCornerRadius(dp(19));
+        vpnBg.setColor(0x66000000);
+        vpnBg.setStroke(dp(1), 0x33FFFFFF);
+        vpnChip.setBackground(vpnBg);
+        right.addView(vpnChip, llp(-2, dp(38), 0, 0, 0, 0));
         for (PillView p : new PillView[]{wifiPill, settings, power}) {
             right.addView(p, llp(-2, dp(38), dp(10), 0, 0, 0));
             pills.add(p);
@@ -690,7 +704,8 @@ public class MainActivity extends Activity {
     private void updateClock() {
         Calendar now = Calendar.getInstance();
         int h = now.get(Calendar.HOUR_OF_DAY);
-        greeting.setText(h < 5 ? "GOOD NIGHT" : h < 12 ? "GOOD MORNING" : h < 17 ? "GOOD AFTERNOON" : "GOOD EVENING");
+        String hello = h < 5 ? "GOOD NIGHT" : h < 12 ? "GOOD MORNING" : h < 17 ? "GOOD AFTERNOON" : "GOOD EVENING";
+        greeting.setText(ownerName.isEmpty() ? hello : hello + ", " + ownerName.toUpperCase(Locale.getDefault()));
         boolean is24 = android.text.format.DateFormat.is24HourFormat(this);
         clock.setText(new SimpleDateFormat(is24 ? "H:mm" : "h:mm", Locale.getDefault()).format(now.getTime()));
         ampm.setText(is24 ? "" : (h < 12 ? "AM" : "PM"));
@@ -722,6 +737,26 @@ public class MainActivity extends Activity {
         } catch (SecurityException ignored) { }
         wifiPill.label = name;
         wifiPill.setIconRes(icon);
+        updateVpn();
+    }
+
+    private void updateVpn() {
+        boolean on = false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm != null) for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) { on = true; break; }
+            }
+        } catch (RuntimeException ignored) { }
+        // Shown only while a VPN is connected.
+        vpnChip.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        Drawable d = getResources().getDrawable(R.drawable.ic_vpn, getTheme()).mutate();
+        d.setTint(0xFF4ADE80);
+        d.setBounds(0, 0, dp(20), dp(20));
+        vpnChip.setCompoundDrawablesRelative(d, null, null, null);
+        vpnChip.setContentDescription("VPN connected");
     }
 
     // ---------------------------------------------------------------- glow

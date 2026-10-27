@@ -19,6 +19,9 @@
         <item>com.android.tv</item>
     </string-array>
 
+    <!-- Name shown in the greeting ("GOOD EVENING, PRAVYA"). Empty = no name. -->
+    <string name="owner_name" translatable="false">Pravya</string>
+
     <!-- Tiles per row in the grid. -->
     <integer name="columns">5</integer>
 </resources>
