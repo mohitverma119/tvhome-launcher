@@ -162,9 +162,11 @@ public class MainActivity extends Activity {
         registerReceiver(tick, tf);
         updateClock();
         updateWifi();
-        View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
-        if (last == null && !dockCards.isEmpty()) last = dockCards.get(0);
-        if (last != null) last.requestFocus();
+        // Every return to home (from an app or anywhere) starts on the first dock app.
+        if (!dockCards.isEmpty()) {
+            dockCards.get(0).requestFocus();
+            smoothScrollY(0);
+        }
         // Catch installs/removals that happened while another app was in front.
         if (getPackageManager().getChangedPackages(packageSeq) != null) buildApps();
         if (firstShow) { firstShow = false; playEntrance(); }
@@ -511,7 +513,7 @@ public class MainActivity extends Activity {
         movingPkg = app.pkg;
         ignoreCenterUp = true; // the key-up of the long press that got us here
         card.setPressed(false);
-        card.animate().scaleX(1.16f).scaleY(1.16f).setInterpolator(EASE).setDuration(200).start();
+        layoutApps(); // rebuild so the moving tile gets its left/right arrows right away
         hint.setAlpha(0f);
         hint.setVisibility(View.VISIBLE);
         hint.animate().alpha(1f).setDuration(200).start();
@@ -571,7 +573,7 @@ public class MainActivity extends Activity {
         card.setFocusable(true);
         card.setClickable(true);
         card.setTag(app);
-        if (app.pkg.equals(movingPkg)) { card.setScaleX(1.16f); card.setScaleY(1.16f); }
+        if (app.pkg.equals(movingPkg)) { card.setScaleX(1.1f); card.setScaleY(1.1f); }
         card.setLongClickable(true);
         card.setOnLongClickListener(v -> { startMove(app, v); return true; });
         card.setClipToOutline(true);
@@ -598,7 +600,7 @@ public class MainActivity extends Activity {
         // Focus ring and sheen, drawn above the art.
         GradientDrawable ring = new GradientDrawable();
         ring.setCornerRadius(dp(14));
-        ring.setStroke(dp(2), 0xE6FFFFFF);
+        ring.setStroke(dp(2), 0xFFFFFFFF);
         ring.setOrientation(GradientDrawable.Orientation.TL_BR);
         ring.setColors(new int[]{0x26FFFFFF, 0x00FFFFFF, 0x00FFFFFF});
         View shine = new View(this);
@@ -606,7 +608,17 @@ public class MainActivity extends Activity {
         shine.setAlpha(0f);
         card.addView(shine, new FrameLayout.LayoutParams(-1, -1));
 
-        box.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        // Move mode: left/right chevrons just outside the tile, in the gap to its neighbours (none at the list ends).
+        FrameLayout holder = new FrameLayout(this);
+        holder.setClipChildren(false);
+        holder.setClipToPadding(false);
+        holder.addView(card, new FrameLayout.LayoutParams(-1, -2));
+        if (app.pkg.equals(movingPkg)) {
+            int at = ordered.indexOf(app);
+            if (at > 0) holder.addView(moveArrow("\u2039", Gravity.START, -dp(21)));
+            if (at < ordered.size() - 1) holder.addView(moveArrow("\u203A", Gravity.END, dp(21)));
+        }
+        box.addView(holder, new LinearLayout.LayoutParams(-1, -2));
 
         TextView label = text(11, "sans-serif-medium", Color.WHITE);
         label.setText(app.label);
@@ -621,7 +633,7 @@ public class MainActivity extends Activity {
                 .setComponent(app.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
         card.setOnFocusChangeListener((v, has) -> {
-            float s = has ? (app.pkg.equals(movingPkg) ? 1.16f : 1.08f) : 1f;
+            float s = has ? (app.pkg.equals(movingPkg) ? 1.1f : 1.08f) : 1f;
             v.animate().scaleX(s).scaleY(s)
                     .setInterpolator(EASE).setDuration(has ? 280 : 220).start();
             shine.animate().alpha(has ? 1f : 0f).setDuration(160).start();
@@ -643,6 +655,18 @@ public class MainActivity extends Activity {
 
         (inDock ? dockCards : gridCards).add(card);
         return box;
+    }
+
+    /** White chevron with a dark halo, placed `shift` px outside the tile edge. */
+    private TextView moveArrow(String glyph, int side, int shift) {
+        TextView t = text(30, "sans-serif-medium", Color.WHITE);
+        t.setText(glyph);
+        t.setGravity(Gravity.CENTER);
+        t.setIncludeFontPadding(false);
+        t.setShadowLayer(dp(2), 0, 0, 0xFF000000);
+        t.setTranslationX(shift);
+        t.setLayoutParams(new FrameLayout.LayoutParams(dp(14), -2, side | Gravity.CENTER_VERTICAL));
+        return t;
     }
 
     /** Explicit D-pad targets: one row per press, ends of rows and of the top bar don't wrap. */
