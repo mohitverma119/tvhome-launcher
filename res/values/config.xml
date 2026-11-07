@@ -17,6 +17,8 @@
     <!-- Never shown as tiles. Live TV (com.android.tv) is reached with the remote's Input / TV key; remove it here to get a tile. -->
     <string-array name="hidden_apps">
         <item>com.android.tv</item>
+        <!-- realme TV: MediaTek Live TV / input UI. Hidden as a tile only; never disable the package (HDMI + Input key need it). -->
+        <item>com.mediatek.wwtv.tvcenter</item>
     </string-array>
 
     <!-- Name shown in the greeting ("GOOD EVENING, PRAVYA"). Empty = no name. -->

@@ -747,12 +747,21 @@ public class MainActivity extends Activity {
                 name = "Ethernet";
                 icon = R.drawable.ic_lan;
             } else {
-                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-                WifiInfo wi = wm == null ? null : wm.getConnectionInfo();
-                if (wi != null && wi.getNetworkId() != -1) {
-                    String s = wi.getSSID();
-                    if (s != null && !s.contains("unknown ssid")) name = s.replace("\"", "");
-                    int lvl = WifiManager.calculateSignalLevel(wi.getRssi(), 4);
+                // realme TV: Location is off, so Android redacts WifiInfo (networkId -1, rssi -127, ssid unknown) even
+                // while connected. Decide "connected" from the network's transport instead, which needs no location.
+                NetworkCapabilities wifiCaps = findWifiCaps(cm, caps);
+                if (wifiCaps != null) {
+                    int rssi = Integer.MIN_VALUE;
+                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    WifiInfo wi = wm == null ? null : wm.getConnectionInfo();
+                    if (wi != null && wi.getNetworkId() != -1) {   // location on: SSID and RSSI are available
+                        String s = wi.getSSID();
+                        if (s != null && !s.contains("unknown ssid")) name = s.replace("\"", "");
+                        rssi = wi.getRssi();
+                    }
+                    if (rssi <= -127) rssi = wifiCaps.getSignalStrength();   // NetworkCapabilities is not redacted
+                    // Unknown strength (MIN_VALUE): connected, show full bars rather than a misleading "off"
+                    int lvl = rssi == Integer.MIN_VALUE ? 3 : WifiManager.calculateSignalLevel(rssi, 4);
                     icon = lvl >= 3 ? R.drawable.ic_wifi_3 : lvl == 2 ? R.drawable.ic_wifi_2 : R.drawable.ic_wifi_1;
                 } else {
                     name = "Offline";
@@ -762,6 +771,20 @@ public class MainActivity extends Activity {
         wifiPill.label = name;
         wifiPill.setIconRes(icon);
         updateVpn();
+    }
+
+    /** Capabilities of the connected Wi-Fi network (the default one, or any non-VPN Wi-Fi when a VPN is default), else null. */
+    private NetworkCapabilities findWifiCaps(ConnectivityManager cm, NetworkCapabilities active) {
+        if (active != null && active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && active.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return active;
+        if (cm == null) return null;
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return c;
+        }
+        return null;
     }
 
     private void updateVpn() {

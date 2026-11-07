@@ -15,8 +15,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-TV="${TV:-192.168.29.214:5555}"
-STOCK_HOME="com.google.android.apps.tv.launcherx/.home.HomeActivity"
+TV="${TV:-192.168.1.14:5555}"
+STOCK_HOME="${STOCK_HOME:-com.google.android.tvlauncher/.MainActivity}"   # realme/Changhong TV
 PKG=com.mihir.tvhome
 ADB=(adb -s "$TV")
 
