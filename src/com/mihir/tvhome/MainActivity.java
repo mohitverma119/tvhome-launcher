@@ -183,7 +183,14 @@ public class MainActivity extends Activity {
         // First time the window is really up (e.g. launched as Home at boot) start on the first app, not the top bar.
         if (hasFocus && !initialFocusDone) {
             initialFocusDone = true;
-            if (!dockCards.isEmpty() && movingPkg == null) dockCards.get(0).requestFocus();
+            if (!dockCards.isEmpty() && movingPkg == null) {
+                dockCards.get(0).requestFocus();
+                // Boot: the system can hand focus to the top bar after this; re-assert once the first frame is up.
+                handler.postDelayed(() -> {
+                    View f = getCurrentFocus();
+                    if (movingPkg == null && !dockCards.isEmpty() && (f == null || pills.contains(f))) dockCards.get(0).requestFocus();
+                }, 1500);
+            }
         }
     }
 
@@ -487,7 +494,9 @@ public class MainActivity extends Activity {
         }
         if (dockN > 0) setGlow(ordered.get(0).color);
         View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
-        if (last != null) last.requestFocus();
+        // Only restore focus onto an app tile. At boot the framework's default focus lands on the first view in
+        // the tree (the Wi-Fi pill); that must not be remembered and restored after the apps load.
+        if (last != null && last.getTag() instanceof App) last.requestFocus();
         else if (!dockCards.isEmpty()) dockCards.get(0).requestFocus();
     }
 
