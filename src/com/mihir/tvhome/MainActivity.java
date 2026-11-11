@@ -364,7 +364,7 @@ public class MainActivity extends Activity {
         settings.setOnClickListener(v -> launch(new Intent(Settings.ACTION_SETTINGS)));
         PillView power = pill("Power", R.drawable.ic_power);
         power.setOnClickListener(v -> openPowerDialog());
-        // VPN status (display only, never focused): green when any VPN network is up.
+        // VPN status: green when any VPN network is up. Focusable; click opens the VPN page (see openVpn).
         vpnChip = text(12, "sans-serif-medium", 0xF2FFFFFF);
         vpnChip.setGravity(Gravity.CENTER);
         vpnChip.setPadding(dp(9), 0, dp(9), 0); // icon only: 9 + 20 + 9 = 38dp wide = 38dp tall, exactly round like the pills
@@ -374,6 +374,15 @@ public class MainActivity extends Activity {
         vpnBg.setColor(0x66000000);
         vpnBg.setStroke(dp(1), 0x33FFFFFF);
         vpnChip.setBackground(vpnBg);
+        vpnChip.setId(View.generateViewId());
+        vpnChip.setFocusable(true);
+        vpnChip.setOnClickListener(v -> openVpn());
+        vpnChip.setOnFocusChangeListener((v, has) -> {
+            vpnBg.setColor(has ? 0xF2FFFFFF : 0x66000000);
+            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setInterpolator(EASE).setDuration(240).start();
+            if (has) { smoothScrollY(0); fadeGlow(1f); }
+        });
+        pills.add(vpnChip);   // visually the leftmost of the top bar
         right.addView(vpnChip, llp(-2, dp(38), 0, 0, 0, 0));
         for (PillView p : new PillView[]{wifiPill, settings, power}) {
             right.addView(p, llp(-2, dp(38), dp(10), 0, 0, 0));
@@ -689,7 +698,7 @@ public class MainActivity extends Activity {
             p.setNextFocusUpId(p.getId());
             p.setNextFocusDownId(d > 0 ? dockCards.get(Math.min(d - 1, d / 2)).getId() : p.getId());
         }
-        int topId = pills.get(0).getId();
+        int topId = wifiPill.getId();   // the VPN chip before it only exists while a VPN is up
         for (int i = 0; i < d; i++) {
             View c = dockCards.get(i);
             c.setNextFocusUpId(topId);
@@ -795,6 +804,23 @@ public class MainActivity extends Activity {
                     && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return c;
         }
         return null;
+    }
+
+    /** This TV has no VPN settings screen, so: the system VPN page if there is one, else the app providing the VPN, else Settings. */
+    private void openVpn() {
+        try {
+            startActivity(new Intent("android.settings.VPN_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        } catch (RuntimeException ignored) { }
+        PackageManager pm = getPackageManager();
+        for (ResolveInfo ri : pm.queryIntentServices(new Intent("android.net.VpnService"), 0)) {
+            String pkg = ri.serviceInfo.packageName;
+            Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
+            if (li == null) li = pm.getLaunchIntentForPackage(pkg);
+            if (li == null) continue;
+            try { startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (RuntimeException ignored) { }
+        }
+        try { startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
     }
 
     private void updateVpn() {
