@@ -45,6 +45,9 @@ final class PictureTuner {
     }
     static final Preset NORMAL = new Preset("Normal", "Off", 0, 55);
     static final Preset BOOST = new Preset("Dark Boost", "Off", -2, 58);
+    /** HDR keeps its own picture settings, so the preset kept there is what every HDR video plays with: no per-playback
+     *  switching needed. Boost is the default; long-press OK drops back to Normal for a film that looks washed out. */
+    private static final boolean BOOST_BY_DEFAULT = true;
 
     private static final String ROW_ACE = "Adv. contrast enhancer", ROW_GAMMA = "Gamma", ROW_BLACK = "Black level";
     private static final List<String> ACE_LEVELS = Arrays.asList("Off", "Low", "Medium", "High");
@@ -82,7 +85,7 @@ final class PictureTuner {
     static void toggleBoost(Context app) {
         if (!BUSY.compareAndSet(false, true)) return;
         SharedPreferences p = prefs(app);
-        boolean on = !p.getBoolean("boost", false);
+        boolean on = !p.getBoolean("boost", BOOST_BY_DEFAULT);
         Preset target = on ? BOOST : NORMAL;
         toast(app, on ? "Dark Boost: turning on…" : "Dark Boost: turning off…");
         WORKER.execute(() -> {
@@ -125,7 +128,7 @@ final class PictureTuner {
                 try {
                     if (!hdrOnScreen(app)) return;
                     retry = false;
-                    Preset target = prefs(app).getBoolean("boost", false) ? BOOST : NORMAL;
+                    Preset target = prefs(app).getBoolean("boost", BOOST_BY_DEFAULT) ? BOOST : NORMAL;
                     toast(app, "Checking HDR picture settings…");
                     Result r = apply(app, target, true);
                     if (r == Result.OK) {
@@ -298,7 +301,7 @@ final class PictureTuner {
         WORKER.execute(() -> {
             try {
                 if (!hdrOnScreen(app)) { toast(app, "No HDR video on screen"); return; }
-                Preset target = prefs(app).getBoolean("boost", false) ? BOOST : NORMAL;
+                Preset target = prefs(app).getBoolean("boost", BOOST_BY_DEFAULT) ? BOOST : NORMAL;
                 Result r = apply(app, target, true);
                 if (r == Result.OK) prefs(app).edit().putLong("at", System.currentTimeMillis()).putString("fp", Build.FINGERPRINT).apply();
                 toast(app, r == Result.OK ? "HDR picture: " + target.name + (lastChanged ? " (fixed)" : " (already set)")

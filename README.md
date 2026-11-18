@@ -35,8 +35,10 @@ remote keys, read them back, close Settings. HDR has its own picture settings, s
 - **Guard**: the first time HDR plays after a firmware change (or once a week), it checks that Adv. contrast enhancer is
   Off and Gamma / Black level match the active preset, and fixes them if an update or reset changed them. About 10 s
   if nothing changed (the panel flashes once), about 20 s if it had to fix something.
-- **Dark Boost**: hold OK on the remote for about a second during HDR playback to toggle Gamma -2 / Black level 58
-  (normal: Gamma 0 / Black level 55; ACE Off in both). A short OK still goes to the app. A toast confirms.
+- **Dark Boost** (default): every HDR video plays with Gamma -2 / Black level 58, because HDR keeps its own picture
+  settings and the guard keeps Boost there; nothing switches per playback. Hold OK ~1 s during HDR to switch to
+  Normal (Gamma 0 / Black level 55) for a film that looks washed out, and again to go back. ACE is Off in both. A short
+  OK still goes to the app. A toast confirms.
 
 `PowerService` sees only which app is in front (window-state events) and filters only the OK key, only while an app is
 playing. adb triggers (DUMP permission, so the shell and system only):
