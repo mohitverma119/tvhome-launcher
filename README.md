@@ -15,7 +15,7 @@ Build needs JDK 17 and the Android SDK (platform 34, build-tools 34.0.0).
 ## Power button
 The top-right Power button opens the TV's own power dialog (the one the remote's power key shows: Power off / Restart).
 A normal app can't do that itself, so `PowerService` is a minimal accessibility service whose only job is to ask the
-system to show that dialog. It has no event types and no access to window content.
+system to show that dialog. It never reads window content; on the Sony it also hosts the picture tuner below.
 
 `build-and-install.sh` and `../sony_tv_debloat.sh` enable it (`--undo` / `--uninstall` switch it off). By hand:
 
@@ -24,3 +24,22 @@ system to show that dialog. It has no event types and no access to window conten
 
 Android switches the service off if the launcher is force-stopped; re-run the script to turn it back on.
 While it is off the Power button only shows a message.
+
+## HDR picture guard and Dark Boost (Sony only)
+`PictureTuner` keeps dark HDR scenes watchable. Sony's picture values sit in the Realtek TV HAL
+(`vendor.realtek.tv@1.0::IRtkTvService`), which SELinux lets only Sony's system-signed apps reach, so no app or adb
+shell can set them directly. Instead it drives the TV's own Settings panel over the playing video through the local adb
+connection (`LocalAdb`): open Picture > Advanced > Brightness, read the rows with `uiautomator`, step the values with
+remote keys, read them back, close Settings. HDR has its own picture settings, so this only runs while HDR is on screen.
+
+- **Guard**: the first time HDR plays after a firmware change (or once a week), it checks that Adv. contrast enhancer is
+  Off and Gamma / Black level match the active preset, and fixes them if an update or reset changed them. About 10 s
+  if nothing changed (the panel flashes once), about 20 s if it had to fix something.
+- **Dark Boost**: hold OK on the remote for about a second during HDR playback to toggle Gamma -2 / Black level 58
+  (normal: Gamma 0 / Black level 55; ACE Off in both). A short OK still goes to the app. A toast confirms.
+
+`PowerService` sees only which app is in front (window-state events) and filters only the OK key, only while an app is
+playing. adb triggers (DUMP permission, so the shell and system only):
+
+    adb shell am broadcast -a com.mihir.tvhome.DARK_BOOST -n com.mihir.tvhome/.PictureReceiver
+    adb shell am broadcast -a com.mihir.tvhome.PICTURE_CHECK -n com.mihir.tvhome/.PictureReceiver
