@@ -45,9 +45,9 @@ final class PictureTuner {
     }
     static final Preset NORMAL = new Preset("Normal", "Off", 0, 55);
     static final Preset BOOST = new Preset("Dark Boost", "Off", -2, 58);
-    /** HDR keeps its own picture settings, so the preset kept there is what every HDR video plays with: no per-playback
-     *  switching needed. Boost is the default; long-press OK drops back to Normal for a film that looks washed out. */
-    private static final boolean BOOST_BY_DEFAULT = true;
+    /** HDR keeps its own picture settings, so the preset kept there is what every HDR video plays with. Normal is the
+     *  default (no automatic boost); long-press OK switches Dark Boost on for a very dark film. */
+    private static final boolean BOOST_BY_DEFAULT = false;
 
     private static final String ROW_ACE = "Adv. contrast enhancer", ROW_GAMMA = "Gamma", ROW_BLACK = "Black level";
     private static final List<String> ACE_LEVELS = Arrays.asList("Off", "Low", "Medium", "High");
