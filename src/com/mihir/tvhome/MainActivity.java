@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     private final Runnable rotateWallpaper = this::nextWallpaper;
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
     private TextView greeting, clock, ampm, date, title, appsLabel;
-    private String ownerName = "";
+    private String ownerName = "", ownerNameAlt = "";
     private PillView wifiPill;
     private TextView vpnChip;
     private int glowColor = 0xFF3A3A3A;
@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
         hidden.add(getPackageName());
         cols = getResources().getInteger(R.integer.columns);
         ownerName = getString(R.string.owner_name).trim();
+        ownerNameAlt = getString(R.string.owner_name_alt).trim();
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
@@ -748,7 +749,10 @@ public class MainActivity extends Activity {
         Calendar now = Calendar.getInstance();
         int h = now.get(Calendar.HOUR_OF_DAY);
         String hello = h < 5 ? "GOOD NIGHT" : h < 12 ? "GOOD MORNING" : h < 17 ? "GOOD AFTERNOON" : "GOOD EVENING";
-        greeting.setText(ownerName.isEmpty() ? hello : hello + ", " + ownerName.toUpperCase(Locale.getDefault()));
+        // Alternate names day by day (local calendar day), e.g. Pravya one day, Ritika the next.
+        long day = (now.getTimeInMillis() + now.get(Calendar.ZONE_OFFSET) + now.get(Calendar.DST_OFFSET)) / 86_400_000L;
+        String who = !ownerNameAlt.isEmpty() && day % 2 == 1 ? ownerNameAlt : ownerName;
+        greeting.setText(who.isEmpty() ? hello : hello + ", " + who.toUpperCase(Locale.getDefault()));
         boolean is24 = android.text.format.DateFormat.is24HourFormat(this);
         clock.setText(new SimpleDateFormat(is24 ? "H:mm" : "h:mm", Locale.getDefault()).format(now.getTime()));
         ampm.setText(is24 ? "" : (h < 12 ? "AM" : "PM"));
