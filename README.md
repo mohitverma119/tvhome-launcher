@@ -25,6 +25,20 @@ system to show that dialog. It never reads window content; on the Sony it also h
 Android switches the service off if the launcher is force-stopped; re-run the script to turn it back on.
 While it is off the Power button only shows a message.
 
+### Remote Power key: one click opens the dialog (Sony)
+The remote's Power key never reaches apps or accessibility services, and Android 14 has no short-press setting for the
+dialog (only sleep/home/dream), and changing the 500 ms long-press threshold needs a framework overlay (root). What does
+work: the threshold for the *assistant* long-press behaviour is a setting. So a click (~100-140 ms on the Sony IR remote)
+becomes a 50 ms "long press" that launches the assistant, and `PowerKeyActivity` is the assistant: it opens the dialog
+when `invocation_type` is 6 (Power long press) and ignores other assist requests. Google Assistant is disabled on the Sony.
+
+    adb shell cmd role add-role-holder android.app.role.ASSISTANT com.mihir.tvhome   # the role, not just secure/assistant: that is rebuilt from the role at boot
+    adb shell settings put global power_button_long_press 5
+    adb shell settings put global power_button_long_press_duration_ms 50
+
+Long presses are ignored while the TV is asleep, so Power still just wakes it. Undo: `cmd role remove-role-holder ...` and
+`settings delete global` both settings. `../mac_debloat/sony-tv/sony_tv_debloat.sh` does this (switch `POWER_CLICK_MENU`).
+
 ## HDR picture guard and Dark Boost (Sony only)
 `PictureTuner` keeps dark HDR scenes watchable. Sony's picture values sit in the Realtek TV HAL
 (`vendor.realtek.tv@1.0::IRtkTvService`), which SELinux lets only Sony's system-signed apps reach, so no app or adb

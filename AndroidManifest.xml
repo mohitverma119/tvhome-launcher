@@ -48,6 +48,21 @@
             </intent-filter>
         </activity>
 
+        <!-- One click of the remote's Power key opens the power dialog (see PowerKeyActivity). -->
+        <activity
+            android:name=".PowerKeyActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".PowerService"
             android:exported="true"
