@@ -60,9 +60,28 @@ cp "$B/base.apk" "$B/unsigned.apk"
   -alias tvhome -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=tvhome" >/dev/null 2>&1
 "$BT/apksigner" sign --ks debug.keystore --ks-pass pass:android --out "$B/tvhome.apk" "$B/aligned.apk"
 echo "built $B/tvhome.apk ($(wc -c < "$B/tvhome.apk") bytes)"
+
+# ART on Android 12+ accepts a Baseline Profile in matching dex metadata at install.
+PROFGEN="$SDK/cmdline-tools/latest/bin/profgen"
+if [ ! -x "$PROFGEN" ]; then
+  PROFGEN=$(command -v profgen || true)
+fi
+if [ -n "$PROFGEN" ] && [ -x "$PROFGEN" ]; then
+  "$PROFGEN" bin baseline-prof.txt --apk "$B/tvhome.apk" --profile-format v0_1_5_s --output "$B/primary.prof"
+  (cd "$B" && zip -q tvhome.dm primary.prof)
+  echo "built $B/tvhome.dm"
+fi
 [ "${1:-}" = "--build" ] && exit 0
 
-"${ADB[@]}" install -r "$B/tvhome.apk"
+API=$("${ADB[@]}" shell getprop ro.build.version.sdk | tr -d '\r')
+if [ -f "$B/tvhome.dm" ] && [ "${API:-0}" -ge 31 ]; then
+  if ! "${ADB[@]}" install-multiple -r --no-incremental "$B/tvhome.apk" "$B/tvhome.dm"; then
+    echo "Dex metadata install failed. Retrying the APK on its own."
+    "${ADB[@]}" install -r "$B/tvhome.apk"
+  fi
+else
+  "${ADB[@]}" install -r "$B/tvhome.apk"
+fi
 "${ADB[@]}" shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
 SVC="$PKG/$PKG.PowerService"   # Power button: opens the system power dialog (see README.md)
 CUR=$("${ADB[@]}" shell settings get secure enabled_accessibility_services | tr -d '\r')

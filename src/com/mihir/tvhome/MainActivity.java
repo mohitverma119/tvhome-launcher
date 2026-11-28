@@ -1,6 +1,5 @@
 package com.mihir.tvhome;
 
-import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
@@ -12,7 +11,6 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Resources;
 import android.util.DisplayMetrics;
-import android.util.Log;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
@@ -40,10 +38,8 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
-import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -77,12 +73,12 @@ public class MainActivity extends Activity {
     static final class App {
         String pkg, label;
         ComponentName component;
+        ResolveInfo info;
         Drawable art;
         boolean isBanner;
-        int color;
+        Integer color;
     }
 
-    private final Map<String, Integer> colorCache = new HashMap<>();
     private final List<View> dockCards = new ArrayList<>();
     private final List<View> gridCards = new ArrayList<>();
     private final List<View> pills = new ArrayList<>();
@@ -103,28 +99,43 @@ public class MainActivity extends Activity {
     private String movingPkg;
     private boolean ignoreCenterUp;
     private TextView hint;
-    private View glow2;
     private FrameLayout wallGroup;
-    private float glowAlpha = 1f;
     private ValueAnimator scrollAnim;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable rotateWallpaper = this::nextWallpaper;
+    private final Runnable populateGrid = this::populateGrid;
+    private final Runnable refreshApps = this::refreshApps;
+    private final Runnable updateNetwork = this::updateWifi;
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
-    private TextView greeting, clock, ampm, date, title, appsLabel;
+    private TextView greeting, clock, ampm, date, appsLabel;
     private String ownerName = "", ownerNameAlt = "";
     private PillView wifiPill;
     private TextView vpnChip;
     private int glowColor = 0xFF3A3A3A;
-    private ValueAnimator glowAnim;
     private int lastFocusedId = View.NO_ID;
-    private boolean firstShow = true;
-    private int packageSeq;
+    private boolean initialGridPending;
+    private boolean resumed;
+    private boolean appsDirty;
 
     private final BroadcastReceiver tick = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { updateClock(); updateWifi(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(i.getAction())
+                    || ConnectivityManager.CONNECTIVITY_ACTION.equals(i.getAction())) {
+                if (!initialGridPending) scheduleNetworkUpdate();
+            } else {
+                updateClock();
+                if (!initialGridPending && Intent.ACTION_TIME_TICK.equals(i.getAction())) scheduleNetworkUpdate();
+            }
+        }
     };
     private final BroadcastReceiver packages = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { buildApps(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_PACKAGE_REMOVED.equals(i.getAction())
+                    && i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return;
+            appsDirty = true;
+            handler.removeCallbacks(refreshApps);
+            if (resumed) handler.post(refreshApps);
+        }
     };
 
     // ---------------------------------------------------------------- lifecycle
@@ -142,7 +153,7 @@ public class MainActivity extends Activity {
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         setContentView(buildUi());
-        buildApps();
+        buildApps(true);
         ArcRescue.start(getApplicationContext());
 
         IntentFilter pf = new IntentFilter();
@@ -156,6 +167,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         IntentFilter tf = new IntentFilter(Intent.ACTION_TIME_TICK);
         tf.addAction(Intent.ACTION_TIME_CHANGED);
         tf.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -163,15 +175,13 @@ public class MainActivity extends Activity {
         tf.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
         registerReceiver(tick, tf);
         updateClock();
-        updateWifi();
+        if (!initialGridPending) scheduleNetworkUpdate();
         // Every return to home (from an app or anywhere) starts on the first dock app.
         if (!dockCards.isEmpty()) {
             dockCards.get(0).requestFocus();
             smoothScrollY(0);
         }
-        // Catch installs/removals that happened while another app was in front.
-        if (getPackageManager().getChangedPackages(packageSeq) != null) buildApps();
-        if (firstShow) { firstShow = false; playEntrance(); }
+        refreshApps();
         // New photo on return if the current one has been up for the full interval.
         if (wallIndex < 0 || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) nextWallpaper();
         else scheduleWallpaper(WALLPAPER_INTERVAL_MS - (SystemClock.elapsedRealtime() - wallChangedAt));
@@ -199,13 +209,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         if (movingPkg != null) endMove();
         handler.removeCallbacks(rotateWallpaper);
+        handler.removeCallbacks(updateNetwork);
         unregisterReceiver(tick);
     }
 
     @Override
     protected void onDestroy() {
+        grid.removeCallbacks(populateGrid);
+        handler.removeCallbacks(refreshApps);
         unregisterReceiver(packages);
         super.onDestroy();
     }
@@ -249,10 +263,6 @@ public class MainActivity extends Activity {
             wallpapers = getAssets().list("wallpapers");
         } catch (java.io.IOException ignored) { }
 
-        glow2 = new View(this);
-        glow2.setAlpha(0f);
-        root.addView(glow2, glowParams());
-        glow2.setScaleX(GLOW_STRETCH);
         glow = new View(this);
         root.addView(glow, glowParams());
         glow.setScaleX(GLOW_STRETCH);
@@ -270,7 +280,7 @@ public class MainActivity extends Activity {
         content.setClipToPadding(false);
         scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
 
-        // Hero: exactly one screen tall, header on top, title + dock at the bottom.
+        // Hero: exactly one screen tall, with the header on top and the dock at the bottom.
         hero = new FrameLayout(this);
         hero.setClipChildren(false);
         int screenH = getResources().getDisplayMetrics().heightPixels;
@@ -283,13 +293,6 @@ public class MainActivity extends Activity {
         bottom.setClipChildren(false);
         bottom.setClipToPadding(false);
         hero.addView(bottom, lp(-1, -2, Gravity.BOTTOM, dp(48), 0, dp(48), dp(30)));
-
-        title = text(34, "sans-serif-light", Color.WHITE);
-        title.setShadowLayer(dp(18), 0, 0, 0x66000000);
-        title.setSingleLine(true);
-        bottom.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        ((LinearLayout.LayoutParams) title.getLayoutParams()).setMargins(dp(8), 0, 0, dp(14));
-        title.setVisibility(View.GONE); // names show under the focused tile, like Apple TV
 
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -381,7 +384,7 @@ public class MainActivity extends Activity {
         vpnChip.setOnFocusChangeListener((v, has) -> {
             vpnBg.setColor(has ? 0xF2FFFFFF : 0x66000000);
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setInterpolator(EASE).setDuration(240).start();
-            if (has) { smoothScrollY(0); fadeGlow(1f); }
+            if (has) { smoothScrollY(0); showDockBackground(true); }
         });
         pills.add(vpnChip);   // visually the leftmost of the top bar
         right.addView(vpnChip, llp(-2, dp(38), 0, 0, 0, 0));
@@ -414,17 +417,21 @@ public class MainActivity extends Activity {
             bg.setColor(has ? 0xF2FFFFFF : 0x66000000);
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
                     .setInterpolator(EASE).setDuration(240).start();
-            if (has) { lastFocusedId = v.getId(); smoothScrollY(0); fadeGlow(1f); }
+            if (has) { lastFocusedId = v.getId(); smoothScrollY(0); showDockBackground(true); }
         });
         return p;
     }
 
     // ---------------------------------------------------------------- apps
 
-    private void buildApps() {
+    private void refreshApps() {
+        if (!resumed || !appsDirty || movingPkg != null) return;
+        appsDirty = false;
+        buildApps(false);
+    }
+
+    private void buildApps(boolean deferGrid) {
         PackageManager pm = getPackageManager();
-        android.content.pm.ChangedPackages changed = pm.getChangedPackages(packageSeq);
-        if (changed != null) packageSeq = changed.getSequenceNumber();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         Map<String, App> byPkg = new HashMap<>();
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
@@ -434,17 +441,7 @@ public class MainActivity extends Activity {
             a.pkg = ai.packageName;
             a.label = String.valueOf(ri.loadLabel(pm));
             a.component = new ComponentName(ai.packageName, ai.name);
-            int bannerRes = ai.banner != 0 ? ai.banner : ai.applicationInfo.banner;
-            Drawable banner = hiRes(pm, ai.applicationInfo, bannerRes, DisplayMetrics.DENSITY_XXHIGH);
-            if (banner == null) banner = ai.loadBanner(pm);
-            if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
-            a.isBanner = banner != null;
-            Drawable icon = banner != null ? banner
-                    : hiRes(pm, ai.applicationInfo, ai.getIconResource(), DisplayMetrics.DENSITY_XXXHIGH);
-            a.art = icon != null ? icon : ri.loadIcon(pm);
-            Log.d("tvhome", a.pkg + (a.isBanner ? " banner " : " icon ")
-                    + a.art.getIntrinsicWidth() + "x" + a.art.getIntrinsicHeight());
-            a.color = sampleColor(a.pkg, a.art);
+            a.info = ri;
             byPkg.put(a.pkg, a);
         }
 
@@ -458,11 +455,28 @@ public class MainActivity extends Activity {
         List<App> rest = new ArrayList<>(byPkg.values());
         Collections.sort(rest, (x, y) -> x.label.compareToIgnoreCase(y.label));
         ordered.addAll(rest);
-        layoutApps();
+        layoutApps(deferGrid);
+    }
+
+    private void loadArtwork(App app) {
+        if (app.art != null) return;
+        PackageManager pm = getPackageManager();
+        ResolveInfo ri = app.info;
+        ActivityInfo ai = ri.activityInfo;
+        int bannerRes = ai.banner != 0 ? ai.banner : ai.applicationInfo.banner;
+        Drawable banner = hiRes(pm, ai.applicationInfo, bannerRes, DisplayMetrics.DENSITY_XXHIGH);
+        if (banner == null) banner = ai.loadBanner(pm);
+        if (banner == null) banner = ai.applicationInfo.loadBanner(pm);
+        app.isBanner = banner != null;
+        Drawable art = banner != null ? banner
+                : hiRes(pm, ai.applicationInfo, ai.getIconResource(), DisplayMetrics.DENSITY_XXXHIGH);
+        app.art = art != null ? art : ri.loadIcon(pm);
     }
 
     /** First `cols` apps fill the dock band, the rest the grid: one tile size everywhere. */
-    private void layoutApps() {
+    private void layoutApps(boolean deferGrid) {
+        grid.removeCallbacks(populateGrid);
+        initialGridPending = deferGrid;
         int dockN = Math.min(cols, ordered.size());
         dockRow.removeAllViews();
         grid.removeAllViews();
@@ -475,7 +489,31 @@ public class MainActivity extends Activity {
             dockRow.addView(i < dockN ? tile(ordered.get(i), true) : new View(this), p);
         }
 
-        List<App> rest = ordered.subList(dockN, ordered.size());
+        if (deferGrid) {
+            appsLabel.setVisibility(View.GONE);
+            wireFocus();
+            // Let the first layout draw the dock before loading artwork for the off-screen grid.
+            afterLayout(() -> {
+                if (initialGridPending) grid.postDelayed(populateGrid, 180);
+            });
+        } else {
+            populateGrid();
+        }
+
+        if (movingPkg != null) {
+            View c = cardFor(movingPkg);
+            if (c != null) afterLayout(c::requestFocus);
+            return;
+        }
+        View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
+        if (last != null && last.getTag() instanceof App) last.requestFocus();
+        else if (!dockCards.isEmpty()) dockCards.get(0).requestFocus();
+    }
+
+    private void populateGrid() {
+        boolean firstGrid = initialGridPending;
+        initialGridPending = false;
+        List<App> rest = ordered.subList(Math.min(cols, ordered.size()), ordered.size());
         LinearLayout row = null;
         for (int i = 0; i < rest.size(); i++) {
             if (i % cols == 0) {
@@ -497,18 +535,7 @@ public class MainActivity extends Activity {
         }
         appsLabel.setVisibility(rest.isEmpty() ? View.GONE : View.VISIBLE);
         wireFocus();
-
-        if (movingPkg != null) {
-            View c = cardFor(movingPkg);
-            if (c != null) afterLayout(c::requestFocus);
-            return;
-        }
-        if (dockN > 0) setGlow(ordered.get(0).color);
-        View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
-        // Only restore focus onto an app tile. At boot the framework's default focus lands on the first view in
-        // the tree (the Wi-Fi pill); that must not be remembered and restored after the apps load.
-        if (last != null && last.getTag() instanceof App) last.requestFocus();
-        else if (!dockCards.isEmpty()) dockCards.get(0).requestFocus();
+        if (firstGrid && resumed) scheduleNetworkUpdate();
     }
 
     private View cardFor(String pkg) {
@@ -533,7 +560,7 @@ public class MainActivity extends Activity {
         movingPkg = app.pkg;
         ignoreCenterUp = true; // the key-up of the long press that got us here
         card.setPressed(false);
-        layoutApps(); // rebuild so the moving tile gets its left/right arrows right away
+        layoutApps(false); // rebuild so the moving tile gets its left/right arrows right away
         hint.setAlpha(0f);
         hint.setVisibility(View.VISIBLE);
         hint.animate().alpha(1f).setDuration(200).start();
@@ -545,7 +572,7 @@ public class MainActivity extends Activity {
         int j = Math.max(0, Math.min(ordered.size() - 1, i + delta));
         if (i < 0 || j == i) return;
         ordered.add(j, ordered.remove(i));
-        layoutApps();
+        layoutApps(false);
     }
 
     private void endMove() {
@@ -555,7 +582,8 @@ public class MainActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         for (App a : ordered) sb.append(a.pkg).append(',');
         getPreferences(MODE_PRIVATE).edit().putString("order", sb.toString()).apply();
-        layoutApps();
+        if (resumed && appsDirty) refreshApps();
+        else layoutApps(false);
         View c = keep == null ? null : cardFor(keep);
         if (c != null) afterLayout(c::requestFocus);
     }
@@ -583,6 +611,8 @@ public class MainActivity extends Activity {
 
     /** A 16:9 card with the app's banner; the name shows under it while focused. */
     private View tile(App app, boolean inDock) {
+        loadArtwork(app);
+        if (inDock && app.color == null) app.color = sampleColor(app.art);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setClipChildren(false);
@@ -655,20 +685,18 @@ public class MainActivity extends Activity {
         card.setOnFocusChangeListener((v, has) -> {
             float s = has ? (app.pkg.equals(movingPkg) ? 1.1f : 1.08f) : 1f;
             v.animate().scaleX(s).scaleY(s)
-                    .setInterpolator(EASE).setDuration(has ? 280 : 220).start();
-            shine.animate().alpha(has ? 1f : 0f).setDuration(160).start();
-            label.animate().alpha(has ? 1f : 0f).translationY(has ? dp(4) : 0).setDuration(200).start();
+                    .setInterpolator(EASE).setDuration(120).start();
+            shine.setAlpha(has ? 1f : 0f);
+            label.setAlpha(has ? 1f : 0f);
+            label.setTranslationY(has ? dp(4) : 0);
             if (!has) return;
             lastFocusedId = v.getId();
             if (inDock) {
-                title.setText(app.label);
-                title.animate().alpha(1f).setDuration(200).start();
-                animateGlow(app.color);
-                fadeGlow(1f);
+                if (app.color != glowColor) setGlow(app.color);
+                showDockBackground(true);
                 smoothScrollY(0);
             } else {
-                fadeGlow(0.35f);
-                title.animate().alpha(0f).setDuration(200).start();
+                showDockBackground(false);
                 scrollToRow(box);
             }
         });
@@ -796,6 +824,11 @@ public class MainActivity extends Activity {
         updateVpn();
     }
 
+    private void scheduleNetworkUpdate() {
+        handler.removeCallbacks(updateNetwork);
+        handler.post(updateNetwork);
+    }
+
     /** Capabilities of the connected Wi-Fi network (the default one, or any non-VPN Wi-Fi when a VPN is default), else null. */
     private NetworkCapabilities findWifiCaps(ConnectivityManager cm, NetworkCapabilities active) {
         if (active != null && active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
@@ -871,24 +904,9 @@ public class MainActivity extends Activity {
         glow.setBackground(glowDrawable(color));
     }
 
-    /** Crossfade to a new colour between two static gradients: only alpha animates, nothing is re-drawn per frame. */
-    private void animateGlow(int to) {
-        if (to == glowColor) return;
-        glowColor = to;
-        glow2.setBackground(glowDrawable(to));
-        glow2.animate().cancel();
-        glow.animate().cancel();
-        glow2.setAlpha(0f);
-        glow2.animate().alpha(glowAlpha).setInterpolator(EASE).setDuration(420).start();
-        glow.animate().alpha(0f).setInterpolator(EASE).setDuration(420).start();
-        View t = glow; glow = glow2; glow2 = t;
-    }
-
-    private void fadeGlow(float alpha) {
-        glowAlpha = alpha;
-        glow.animate().alpha(alpha).setInterpolator(EASE).setDuration(300).start();
-        // The grid sits over the photo's busiest middle part, so dim it while browsing apps.
-        wallGroup.animate().alpha(alpha < 1f ? 0.45f : 1f).setInterpolator(EASE).setDuration(300).start();
+    private void showDockBackground(boolean inDock) {
+        glow.setAlpha(inDock ? 1f : 0.35f);
+        wallGroup.setAlpha(inDock ? 1f : 0.45f);
     }
 
     /** One eased scroll animator, replaces ScrollView.smoothScrollTo (abrupt start, fixed short duration). */
@@ -897,7 +915,7 @@ public class MainActivity extends Activity {
         int from = scroll.getScrollY();
         if (from == y) return;
         scrollAnim = ValueAnimator.ofInt(from, y);
-        scrollAnim.setDuration(Math.min(480, 260 + Math.abs(y - from) / 4));
+        scrollAnim.setDuration(Math.min(220, 120 + Math.abs(y - from) / 8));
         scrollAnim.setInterpolator(EASE);
         scrollAnim.addUpdateListener(a -> scroll.scrollTo(0, (int) a.getAnimatedValue()));
         scrollAnim.start();
@@ -953,14 +971,15 @@ public class MainActivity extends Activity {
         root.removeView(wallFront);
         root.addView(wallFront, 1, new FrameLayout.LayoutParams(-1, -1));
         wallFront.setImageBitmap(bm);
+        if (wallBack.getDrawable() == null || !resumed) {
+            wallFront.setAlpha(1f);
+            wallBack.setImageDrawable(null);
+            return;
+        }
         wallFront.setAlpha(0f);
-        wallFront.animate().alpha(1f).setDuration(firstWallpaper ? 600 : 2000).withEndAction(() -> {
-            wallBack.setImageDrawable(null); // release the previous photo
-        }).start();
-        firstWallpaper = false;
+        wallFront.animate().alpha(1f).setDuration(300)
+                .withEndAction(() -> old.setImageDrawable(null)).start();
     }
-
-    private boolean firstWallpaper = true;
 
     private void scheduleWallpaper(long delay) {
         handler.removeCallbacks(rotateWallpaper);
@@ -968,15 +987,18 @@ public class MainActivity extends Activity {
     }
 
     /** Average the banner's vivid pixels, then push saturation so the glow reads as a colour. */
-    private int sampleColor(String pkg, Drawable d) {
-        Integer cached = colorCache.get(pkg);
-        if (cached != null) return cached;
+    private int sampleColor(Drawable d) {
         int color = 0xFF3A3A3A;
         try {
             Bitmap bm = Bitmap.createBitmap(24, 14, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bm);
-            d.setBounds(0, 0, 24, 14);
-            d.draw(c);
+            android.graphics.Rect bounds = d.copyBounds();
+            try {
+                d.setBounds(0, 0, 24, 14);
+                d.draw(c);
+            } finally {
+                d.setBounds(bounds);
+            }
             float[] hsv = new float[3];
             double r = 0, g = 0, b = 0, w = 0;
             for (int y = 0; y < 14; y++) for (int x = 0; x < 24; x++) {
@@ -994,26 +1016,7 @@ public class MainActivity extends Activity {
                 color = Color.HSVToColor(hsv);
             }
         } catch (RuntimeException ignored) { }
-        colorCache.put(pkg, color);
         return color;
-    }
-
-    // ---------------------------------------------------------------- entrance
-
-    private void playEntrance() {
-        View header = hero.getChildAt(0);
-        header.setAlpha(0f);
-        header.setTranslationY(-dp(12));
-        header.animate().alpha(1f).translationY(0).setDuration(500).setStartDelay(80).start();
-        title.setAlpha(0f);
-        title.animate().alpha(1f).setDuration(500).setStartDelay(200).start();
-        for (int i = 0; i < dockRow.getChildCount(); i++) {
-            View t = dockRow.getChildAt(i);
-            t.setAlpha(0f);
-            t.setTranslationY(dp(24));
-            t.animate().alpha(1f).translationY(0).setInterpolator(new DecelerateInterpolator(2f))
-                    .setDuration(450).setStartDelay(160 + i * 60L).start();
-        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -1074,6 +1077,21 @@ public class MainActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (movingPkg != null) return handleMoveKey(e);
+        if (initialGridPending && e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
+            View focused = getCurrentFocus();
+            int column = dockCards.indexOf(focused);
+            if (column >= 0) {
+                grid.removeCallbacks(populateGrid);
+                populateGrid();
+                if (!gridCards.isEmpty()) {
+                    View target = gridCards.get(Math.min(column, gridCards.size() - 1));
+                    afterLayout(() -> {
+                        if (getCurrentFocus() == focused && target.isAttachedToWindow()) target.requestFocus();
+                    });
+                }
+                return true;
+            }
+        }
         return super.dispatchKeyEvent(e);
     }
 
