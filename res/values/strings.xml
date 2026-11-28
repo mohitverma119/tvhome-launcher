@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="power_service_desc">Lets the Home screen\'s Power button open the TV\'s system power dialog. On Sony TVs it also keeps the HDR picture fix in place and lets a long press of OK during playback toggle Dark Boost. It sees which app is in front but never reads screen content.</string>
+    <string name="power_service_desc">Lets the Home screen\'s Power button open the TV\'s system power dialog.</string>
 </resources>
